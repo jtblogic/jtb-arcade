@@ -171,6 +171,7 @@ class JTBPortal {
         this.applySkin(this.progress.activeSkin || 'default');
         if (this.highContrast) document.body.classList.add('high-contrast');
         this.enhanceAccessibility();
+        this.ensureConsent();
         this.renderTagsOnCards();
         this.updateCategoryCounts();
         this.updateGamesCount(this.loadedCount);
@@ -641,6 +642,9 @@ class JTBPortal {
                 <button onclick="window.app.enableNotifications()" class="flex-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">Enable Reminders</button>
             </div>
             <div class="flex gap-2 mt-2">
+                <button onclick="window.app.deleteAllData()" class="flex-1 px-3 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-bold">Delete All Data</button>
+            </div>
+            <div class="flex gap-2 mt-2">
                 <button onclick="window.app.exportProgress()" class="flex-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">Export Save</button>
                 <button onclick="window.app.importProgress()" class="flex-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">Import Save</button>
             </div>
@@ -1020,6 +1024,76 @@ class JTBPortal {
         if (!el) return;
         const total = document.querySelectorAll('#games-grid > div').length;
         el.innerText = (visible !== undefined ? visible : total) + ' / ' + total + ' games';
+    }
+
+
+    ensureConsent() {
+        try {
+            const c = JSON.parse(localStorage.getItem('jtb_consent') || 'null');
+            if (c && c.consented && c.ageConfirmed) return;
+        } catch (e) {}
+        this.showConsentModal();
+    }
+    showConsentModal() {
+        if (document.getElementById('consent-modal')) return;
+        const overlay = document.createElement('div');
+        overlay.id = 'consent-modal';
+        overlay.className = 'fixed inset-0 z-[80] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4';
+        overlay.innerHTML = `
+            <div class="glass panel max-w-md w-full p-6 space-y-4 fade-in">
+                <div class="text-center">
+                    <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center mx-auto mb-3 text-2xl shadow-lg"><i class="fa-solid fa-shield-halved"></i></div>
+                    <h3 class="text-lg font-bold text-slate-100">Privacy & Consent</h3>
+                    <p class="text-xs text-slate-400 mt-1">JTB Arcade stores your name, scores, and progress locally in your browser. We do not send personal data to any server. Third-party CDNs (Tailwind, Font Awesome) may receive your IP for loading assets. PeerJS (online play) connects via a public broker.</p>
+                </div>
+                <label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input id="consent-age" type="checkbox" class="mt-1">
+                    <span>I am 13 years or older, or I have parental/guardian consent to use this app.</span>
+                </label>
+                <label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input id="consent-terms" type="checkbox" class="mt-1">
+                    <span>I have read and agree to the <button onclick="window.app.showPrivacy()" class="text-indigo-400 underline">Privacy Policy</button> and consent to local data storage.</span>
+                </label>
+                <button id="consent-accept" class="w-full btn-primary px-4 py-2.5 rounded-xl text-sm font-bold opacity-50 cursor-not-allowed" disabled>Accept & Continue</button>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+        const age = overlay.querySelector('#consent-age');
+        const terms = overlay.querySelector('#consent-terms');
+        const btn = overlay.querySelector('#consent-accept');
+        function updateBtn() {
+            const ok = age.checked && terms.checked;
+            btn.disabled = !ok;
+            btn.classList.toggle('opacity-50', !ok);
+            btn.classList.toggle('cursor-not-allowed', !ok);
+        }
+        age.addEventListener('change', updateBtn);
+        terms.addEventListener('change', updateBtn);
+        btn.addEventListener('click', () => {
+            if (!age.checked || !terms.checked) return;
+            localStorage.setItem('jtb_consent', JSON.stringify({ consented: true, ageConfirmed: true, date: new Date().toISOString() }));
+            overlay.remove();
+            this.playSound('click');
+        });
+    }
+    showPrivacy() {
+        this.showModal('Privacy Policy', `
+            <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+                <p><strong>What we collect:</strong> Player name (optional), game scores, progress, ratings, favorites. Stored only in your browser (localStorage). No server-side storage.</p>
+                <p><strong>Third parties:</strong> Tailwind CSS and Font Awesome load from CDNs (your IP may be shared). PeerJS online play uses a public signaling broker. No analytics or tracking scripts are used.</p>
+                <p><strong>Children:</strong> Users under 13 require parental/guardian consent. We do not knowingly collect data from children without consent.</p>
+                <p><strong>Your rights:</strong> You can view, export (Profile ? Export Save), or delete all your data at any time. Use "Delete All Data" in Profile to erase everything from this browser.</p>
+                <p><strong>Retention:</strong> Data stays in your browser until you clear it or delete it via the app.</p>
+                <p><strong>Contact:</strong> For privacy questions, contact the site owner.</p>
+            </div>
+        `);
+    }
+    deleteAllData() {
+        if (!confirm('Delete all local data (progress, scores, name)? This cannot be undone.')) return;
+        const keys = Object.keys(localStorage).filter(k => k.startsWith('jtb_'));
+        keys.forEach(k => localStorage.removeItem(k));
+        this.toast('All data deleted. Reloading...', 'fa-trash', 'rose');
+        setTimeout(() => location.reload(), 1200);
     }
 
     showHome() {
